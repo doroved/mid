@@ -1,4 +1,5 @@
 use smbioslib::*;
+use std::fmt::Write;
 
 use crate::errors::MIDError;
 
@@ -37,12 +38,12 @@ pub(crate) fn get_mid_result() -> Result<String, MIDError> {
     let processor_id = data
         .find_map(|pi: SMBiosProcessorInformation| {
             pi.processor_id().map(|id| {
-                // WMI formats processor_id as a 16-char uppercase hex string from 8 bytes (little-endian)
-                // We convert to the same format, then lowercase to match the original behavior
-                id.iter()
-                    .rev()
-                    .map(|b| format!("{:02X}", b))
-                    .collect::<String>()
+                // WMI formats processor_id as a 16-char hex string from 8 bytes (little-endian)
+                let mut hex_id = String::with_capacity(16);
+                for b in id.iter().rev() {
+                    let _ = write!(&mut hex_id, "{b:02x}");
+                }
+                hex_id
             })
         })
         .unwrap_or_default();

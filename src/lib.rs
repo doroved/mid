@@ -1,8 +1,16 @@
-//! Creating a Machine ID hash for MacOS/Windows/Linux.
+//! Creating a Machine ID hash for MacOS/Windows/Linux/iOS.
 //!
 //! ```
 //! let machine_id = mid::get("mySecretKey").unwrap();
 //! ```
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "ios"
+)))]
+compile_error!("Unsupported target OS");
 
 mod errors;
 #[cfg(target_os = "ios")]
@@ -11,11 +19,12 @@ mod ios;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
 mod utils;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use errors::MIDError;
+pub use errors::MIDError;
 #[cfg(not(target_os = "ios"))]
 use hmac_sha256::HMAC;
 #[cfg(feature = "serde")]
@@ -75,9 +84,20 @@ pub struct AdditionalData {
 /// }
 /// ```
 pub fn get(key: &str) -> Result<String, MIDError> {
-    match data(key) {
-        Ok(mid) => Ok(mid.hash),
-        Err(err) => Err(err),
+    if key.is_empty() {
+        return Err(MIDError::EmptyMidKey);
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        get_mid_result(key)
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    {
+        let mid = get_mid_result()?;
+        let hmac_result = HMAC::mac(mid.as_bytes(), key.as_bytes());
+        Ok(hex::encode(hmac_result))
     }
 }
 
@@ -98,36 +118,27 @@ pub fn data(key: &str) -> Result<MidData, MIDError> {
     }
 
     #[cfg(target_os = "ios")]
-    let mid_result_data = get_mid_result(key);
+    {
+        let hash = get_mid_result(key)?;
+        Ok(MidData {
+            key: String::from(key),
+            result: vec![],
+            hash,
+        })
+    }
+
     #[cfg(not(target_os = "ios"))]
-    let mid_result_data = get_mid_result();
+    {
+        let mid = get_mid_result()?;
+        let mid_result: Vec<String> = mid.split('|').map(str::to_string).collect();
+        let hmac_result = HMAC::mac(mid.as_bytes(), key.as_bytes());
+        let mid_hash = hex::encode(hmac_result);
 
-    match mid_result_data {
-        Ok(mid) => {
-            #[cfg(target_os = "ios")]
-            {
-                Ok(MidData {
-                    key: String::from(key),
-                    result: vec![],
-                    hash: mid,
-                })
-            }
-
-            #[cfg(not(target_os = "ios"))]
-            {
-                let mid_result: Vec<String> = mid.split('|').map(|s| s.to_string()).collect();
-
-                let hmac_result = HMAC::mac(mid.as_bytes(), key.as_bytes());
-                let mid_hash = hex::encode(hmac_result);
-
-                Ok(MidData {
-                    key: String::from(key),
-                    result: mid_result,
-                    hash: mid_hash,
-                })
-            }
-        }
-        Err(err) => Err(err),
+        Ok(MidData {
+            key: String::from(key),
+            result: mid_result,
+            hash: mid_hash,
+        })
     }
 }
 
@@ -158,7 +169,7 @@ pub fn additional_data() -> Result<AdditionalData, MIDError> {
     get_additional_data()
 }
 
-/// Output the MID key/result/hash to the console in `debug_assertions` mode.
+/// Output the MID key/result/hash to the console.
 ///
 /// `MID key` - The secret key for hashing
 ///
@@ -174,33 +185,50 @@ pub fn additional_data() -> Result<AdditionalData, MIDError> {
 pub fn print(key: &str) {
     match data(key) {
         Ok(mid) => {
-            debug!("MID.print[key]: {}", mid.key);
-            debug!("MID.print[result]: {:?}", mid.result);
-            debug!("MID.print[hash]: {}", mid.hash);
+            println!("MID.print[key]: {}", mid.key);
+            println!("MID.print[result]: {:?}", mid.result);
+            println!("MID.print[hash]: {}", mid.hash);
         }
-        Err(err) => debug!("MID.print[error]: {}", err),
+        Err(err) => println!("MID.print[error]: {err}"),
     }
 }
 
-#[test]
-fn test_mid_operations() {
-    match get("mykey") {
-        Ok(mid) => debug!("MID.get: {}\n", mid),
-        Err(err) => debug!("MID.get[error]: {}\n", err),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_empty_key_returns_error() {
+        assert!(matches!(get(""), Err(MIDError::EmptyMidKey)));
+        assert!(matches!(data(""), Err(MIDError::EmptyMidKey)));
     }
 
-    match data("mykey") {
-        Ok(log_data) => debug!("MID.data: {:?}\n", log_data),
-        Err(err) => debug!("MID.data[error]: {}\n", err),
-    }
+    #[test]
+    fn test_mid_operations() {
+        let hash = get("mykey").expect("mid::get should succeed");
+        assert_eq!(hash.len(), 64);
+        assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
 
-    #[cfg(target_os = "macos")]
-    match additional_data() {
-        Ok(log_data) => debug!("MID.additional_data: {:?}\n", log_data),
-        Err(err) => debug!("MID.additional_data[error]: {}\n", err),
-    }
+        let mid_data = data("mykey").expect("mid::data should succeed");
+        assert_eq!(mid_data.key, "mykey");
+        assert_eq!(mid_data.hash, hash);
+        #[cfg(not(target_os = "ios"))]
+        assert!(!mid_data.result.is_empty());
 
-    print("mykey");
+        let other_hash = get("otherkey").expect("mid::get with another key should succeed");
+        assert_ne!(hash, other_hash);
+
+        #[cfg(target_os = "macos")]
+        {
+            let extra = additional_data().expect("mid::additional_data should succeed");
+            assert!(!extra.username.is_empty());
+            assert!(!extra.hostname.is_empty());
+            assert!(!extra.os_version.is_empty());
+            assert!(extra.cpu_core_count > 0);
+        }
+
+        print("mykey");
+    }
 }
 
 #[cfg(target_os = "ios")]

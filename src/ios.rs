@@ -1,7 +1,7 @@
 use crate::errors::MIDError;
+use hmac_sha256::Hash;
 use nanoid::nanoid;
 use security_framework::passwords::{get_generic_password, set_generic_password};
-use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const ACCOUNT_NAME: &str = "MID";
@@ -20,11 +20,8 @@ fn generate_and_save(service_name: &str) -> Result<String, MIDError> {
         .unwrap_or_default()
         .as_secs();
 
-    let combined = format!("{}{}", nid, timestamp);
-
-    let mut hasher = Sha256::new();
-    hasher.update(combined);
-    let hash_result = hasher.finalize();
+    let combined = format!("{nid}{timestamp}");
+    let hash_result = Hash::hash(combined.as_bytes());
     let mid_hash = hex::encode(hash_result);
 
     match set_generic_password(service_name, ACCOUNT_NAME, mid_hash.as_bytes()) {

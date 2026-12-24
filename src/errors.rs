@@ -9,7 +9,15 @@ pub enum MIDError {
     EmptyMidKey,
 }
 
-impl Error for MIDError {}
+impl Error for MIDError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            MIDError::ExecuteProcessError(e) => Some(e),
+            MIDError::ParseError(e) => Some(e),
+            MIDError::ResultMidError | MIDError::EmptyMidKey => None,
+        }
+    }
+}
 
 impl fmt::Display for MIDError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
