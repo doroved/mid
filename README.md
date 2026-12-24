@@ -2,18 +2,17 @@
 [![Crates.io Total Downloads](https://img.shields.io/crates/d/mid?style=flat&color=white)](https://crates.io/crates/mid)
 [![docs.rs](https://img.shields.io/docsrs/mid?style=flat&color=orange)](https://docs.rs/mid)
 
-**Made with ❤️ for [Tauri](https://tauri.app)**
-
 [README RU](./README.ru.md)
 
 ## Latest Change Log
 
-**v5.1.0** - November 6, 2026
+**v5.2.0** - December 24, 2026
 
-- **Windows:** Replaced PowerShell/WMI calls with direct SMBIOS table reading via `smbios-lib` (`GetSystemFirmwareTable` Win32 API) — no external shell processes are spawned, while preserving the same hardware ID format and hash.
-- **Linux:** Replaced shell commands (`sh`, `hostnamectl`, `awk`, `cat`) with direct file reading (`/etc/machine-id`, `/var/lib/dbus/machine-id`, `/sys/class/dmi/id/product_uuid`).
-- **macOS:** Added `Golden Gate` codename support for macOS 27 in `mid::additional_data`.
-- Updated dependencies.
+- **API:** Exported `MIDError` publicly (`mid::MIDError`), implemented `Error::source()`, removed the internal `debug!` macro (`mid::print` now prints directly via `println!`), and added a `compile_error!` for unsupported target OSes.
+- **Performance:** Removed unnecessary allocations in `mid::get()`, `src/macos.rs` (`process_output`), `src/windows.rs` (`processor_id` formatting), and `src/linux.rs` (`Vec` instead of `HashSet`).
+- **macOS:** Removed redundant `sh -c`, `grep`, and `sw_vers` spawns; prevented potential panics in `mid::additional_data()` and `u8` overflow in `memsize`.
+- **iOS:** Removed unused `core-foundation` and redundant `sha2` dependencies (now uses `hmac_sha256::Hash::hash`).
+- Updated dependencies and added unit tests.
 
 [Full Change Log](./CHANGELOG.md)
 
@@ -93,7 +92,7 @@ Add the dependency to Cargo.toml
 
 ```toml
 [dependencies]
-mid = "5.1.0"
+mid = "5.2.0"
 ```
 
 Or install using Cargo CLI
@@ -124,7 +123,7 @@ let mid_data = mid::data("mySecretKey").unwrap();
 MacOS example: MidData { key: "mySecretKey", result: ["ModelNumber", "SerialNumber", "HardwareUUID", "SEID"], hash: "3f9af06fd78d3390ef35e059623f58af03b7f6ca91690f5af031b774fd541977" }
 ```
 
-### Output the MID key/result/hash to the console in `debug_assertions` mode
+### Output the MID key/result/hash to the console
 
 ```rust
 mid::print("mySecretKey");

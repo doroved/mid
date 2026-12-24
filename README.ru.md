@@ -2,16 +2,15 @@
 [![Crates.io Total Downloads](https://img.shields.io/crates/d/mid?style=flat&color=white)](https://crates.io/crates/mid)
 [![docs.rs](https://img.shields.io/docsrs/mid?style=flat&color=orange)](https://docs.rs/mid)
 
-**Сделано с ❤️ для [Tauri](https://tauri.app)**
-
 ## Последние изменения
 
-**v5.1.0** - 6 ноября, 2026
+**v5.2.0** - 24 декабря, 2026
 
-- **Windows:** Вызовы PowerShell/WMI заменены на прямое чтение таблиц SMBIOS через `smbios-lib` (Win32 API `GetSystemFirmwareTable`) — без запуска сторонних процессов и с сохранением прежнего формата данных и хеша.
-- **Linux:** Вызовы shell-команд (`sh`, `hostnamectl`, `awk`, `cat`) заменены на прямое чтение файлов из файловой системы (`/etc/machine-id`, `/var/lib/dbus/machine-id`, `/sys/class/dmi/id/product_uuid`).
-- **macOS:** Добавлена поддержка кодового имени `Golden Gate` для macOS 27 в `mid::additional_data`.
-- Обновлены зависимости.
+- **API:** Экспортирован `MIDError` (`mid::MIDError`), реализован `Error::source()`, удалён внутренний макрос `debug!` (`mid::print` теперь выводит напрямую через `println!`), добавлен `compile_error!` для неподдерживаемых ОС.
+- **Производительность:** Убраны лишние аллокации в `mid::get()`, `src/macos.rs` (`process_output`), `src/windows.rs` (форматирование `processor_id`) и `src/linux.rs` (`Vec` вместо `HashSet`).
+- **macOS:** Убраны лишние запуски процессов `sh -c`, `grep` и `sw_vers`; устранены потенциальные паники в `mid::additional_data()` и переполнение `u8` в `memsize`.
+- **iOS:** Удалены неиспользуемая зависимость `core-foundation` и лишняя `sha2` (теперь используется `hmac_sha256::Hash::hash`).
+- Обновлены зависимости и добавлены unit-тесты.
 
 [Полная история изменений](./CHANGELOG.ru.md)
 
@@ -91,7 +90,7 @@ system_profiler SPSecureElementDataType
 
 ```toml
 [dependencies]
-mid = "5.1.0"
+mid = "5.2.0"
 ```
 
 Или установить с помощью Cargo CLI
@@ -122,7 +121,7 @@ let mid_data = mid::data("mySecretKey").unwrap();
 MacOS пример: MidData { key: "mySecretKey", result: ["ModelNumber", "SerialNumber", "HardwareUUID", "SEID"], hash: "3f9af06fd78d3390ef35e059623f58af03b7f6ca91690f5af031b774fd541977" }
 ```
 
-### Вывести в консоль MID key/result/hash в режиме `debug_assertions`
+### Вывести в консоль MID key/result/hash
 
 ```rust
 mid::print("mySecretKey");

@@ -1,5 +1,13 @@
 # Change Log
 
+**v5.2.0** - December 24, 2026
+
+- **API:** Exported `MIDError` publicly (`mid::MIDError`), implemented `Error::source()`, removed the internal `debug!` macro (`mid::print` now prints directly via `println!`), and added a `compile_error!` for unsupported target OSes.
+- **Performance:** Removed unnecessary allocations in `mid::get()`, `src/macos.rs` (`process_output`), `src/windows.rs` (`processor_id` formatting), and `src/linux.rs` (`Vec` instead of `HashSet`).
+- **macOS:** Removed redundant `sh -c`, `grep`, and `sw_vers` spawns; prevented potential panics in `mid::additional_data()` and `u8` overflow in `memsize`.
+- **iOS:** Removed unused `core-foundation` and redundant `sha2` dependencies (now uses `hmac_sha256::Hash::hash`).
+- Updated dependencies and added unit tests.
+
 **v5.1.0** - November 6, 2026
 
 - **Windows:** Replaced PowerShell/WMI calls with direct SMBIOS table reading via `smbios-lib` (`GetSystemFirmwareTable` Win32 API) — no external shell processes are spawned, while preserving the same hardware ID format and hash.
