@@ -153,6 +153,12 @@ println!("{:?}", additional_data);
 AdditionalData { username: "doroved", hostname: "MacBook-Pro--doroved.local", model_name: "MacBook Pro", os_name: "Sequoia", os_version: "15.7", os_full: "Sequoia 15.7", chip: "Apple M1 Pro", chip_short: "m1 pro", memsize: 16, cpu_core_count: 8, languages: ["ru-RU", "bg-RU", "en-RU"] }
 ```
 
+### Run example
+
+```bash
+cargo run --example example --all-features
+```
+
 ## Subscribe to my X
 
 Here I will share my developments and projects
