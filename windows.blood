@@ -1,16 +1,67 @@
 namespace mid
 
-/// Collects Windows hardware identifiers matching the Rust `mid` crate:
-/// `uuid|bios_serial|baseboard_serial|processor_id` (trimmed of outer `|`, lowercased).
-priv fn windows_get_mid_result() -> str needs { std.sys.Process } fails { MidError } {
-    let ps_script = "(Get-CimInstance Win32_ComputerSystemProduct).UUID + '|' + (Get-CimInstance Win32_BIOS).SerialNumber + '|' + (Get-CimInstance Win32_BaseBoard).SerialNumber + '|' + (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty ProcessorId)"
-    let args: Vec<str> = ["-NoProfile", "-NonInteractive", "-Command", ps_script]
-    let raw = run_shell_command("powershell", args)?.trim()
-    let normalized = trim_pipes(std.text.lower(raw))
-    if normalized.is_empty() {
+/// Win32 `kernel32.dll` firmware table API (`GetSystemFirmwareTable`), called directly
+/// with zero child processes — matching `smbios-lib` in the Rust `mid` crate.
+@target(os: "windows")
+pub shareable extern service WinFirmwareSys {
+    fn get_system_firmware_table_size(
+        provider_signature: u32,
+        table_id: u32,
+        buf: Option<std.ffi.MutPtr<u8>>,
+        buf_size: u32,
+    ) -> u32 = "GetSystemFirmwareTable";
+    fn get_system_firmware_table(
+        provider_signature: u32,
+        table_id: u32,
+        @ptr mut buf: [u8],
+        buf_size: u32,
+    ) -> u32 = "GetSystemFirmwareTable";
+}
+
+/// `'RSMB'` firmware table provider signature (`0x52534D42`).
+priv const SMBIOS_PROVIDER_RSMB: u32 = 0x52534d42u32
+
+/// Reads the raw SMBIOS firmware table directly from Windows via `GetSystemFirmwareTable('RSMB', 0, ...)`
+/// and extracts `uuid|bios_serial|baseboard_serial|processor_id`.
+priv fn windows_get_mid_result() -> str needs { WinFirmwareSys } fails { MidError } {
+    let needed = WinFirmwareSys.get_system_firmware_table_size(
+        SMBIOS_PROVIDER_RSMB,
+        0u32,
+        .None,
+        0u32,
+    )
+    if needed <= 8u32 {
         fail .ResultMidError
     }
-    normalized
+
+    let buf = Vec.filled(needed.to_u64(), 0u8)
+    let written = WinFirmwareSys.get_system_firmware_table(
+        SMBIOS_PROVIDER_RSMB,
+        0u32,
+        mut buf,
+        needed,
+    )
+    if written <= 8u32 || written > needed {
+        fail .ResultMidError
+    }
+
+    parse_raw_smbios_data(buf[0..written.to_u64()])?
+}
+
+/// Parses a Win32 `RawSMBIOSData` buffer returned by `GetSystemFirmwareTable('RSMB', 0, ...)`:
+/// skips the 8-byte header (`Used20CallingMethod`, `SMBIOSMajorVersion`, `SMBIOSMinorVersion`,
+/// `DmiRevision`, little-endian `u32 Length`) and parses the embedded `SMBIOSTableData`.
+pub fn parse_raw_smbios_data(raw: [u8]) -> str fails { MidError } {
+    if raw.len <= 8 {
+        fail .ResultMidError
+    }
+    let table_len: u64 = raw[4].to_u64()
+        | (raw[5].to_u64() << 8)
+        | (raw[6].to_u64() << 16)
+        | (raw[7].to_u64() << 24)
+    let avail = raw.len - 8
+    let end = if table_len > 0 && table_len <= avail { 8 + table_len } else { raw.len }
+    parse_smbios_table(raw[8..end])?
 }
 
 /// Reads a 1-based SMBIOS string from the unformatted string section starting at `str_off`.
@@ -87,7 +138,7 @@ priv fn format_processor_id(raw: [u8], off: u64) -> str {
     std.enc.hex_str(rev)
 }
 
-/// Parses a raw SMBIOS table buffer (as returned by Win32 `GetSystemFirmwareTable('RSMB', ...)`)
+/// Parses a raw SMBIOS structure table (`SMBIOSTableData`)
 /// and extracts `uuid|bios_serial|baseboard_serial|processor_id`.
 pub fn parse_smbios_table(raw: [u8]) -> str fails { MidError } {
     let uuid = ""

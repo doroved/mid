@@ -22,7 +22,7 @@ pub fn hash_mid(raw_mid: str, key: str) -> str fails { MidError } {
     std.enc.hex_32(mac)
 }
 
-priv fn get_platform_mid_result() -> str needs { std.sys.Fs, std.sys.Process } fails { MidError } {
+priv fn get_platform_mid_result() -> str needs { std.sys.Fs, std.sys.Process, WinFirmwareSys } fails { MidError } {
     match std.os.target() {
         .MacOs => macos_get_mid_result()?,
         .Linux => linux_get_mid_result()?,
@@ -32,7 +32,7 @@ priv fn get_platform_mid_result() -> str needs { std.sys.Fs, std.sys.Process } f
 }
 
 /// Gets unique platform metrics and returns the HMAC-SHA256 hex Machine ID hash.
-pub fn get(key: str) -> str needs { std.sys.Fs, std.sys.Process } fails { MidError } {
+pub fn get(key: str) -> str needs { std.sys.Fs, std.sys.Process, WinFirmwareSys } fails { MidError } {
     if key.is_empty() {
         fail .EmptyMidKey
     }
@@ -41,7 +41,7 @@ pub fn get(key: str) -> str needs { std.sys.Fs, std.sys.Process } fails { MidErr
 }
 
 /// Returns the Machine ID key, split OS metrics, and HMAC-SHA256 hex hash as `MidData`.
-pub fn data(key: str) -> MidData needs { std.sys.Fs, std.sys.Process } fails { MidError } {
+pub fn data(key: str) -> MidData needs { std.sys.Fs, std.sys.Process, WinFirmwareSys } fails { MidError } {
     if key.is_empty() {
         fail .EmptyMidKey
     }
@@ -56,7 +56,7 @@ pub fn data(key: str) -> MidData needs { std.sys.Fs, std.sys.Process } fails { M
 }
 
 /// Prints the Machine ID key, OS parameters, and hash to stdout (equivalent to `mid::print`).
-pub fn print_mid(key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn print_mid(key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, WinFirmwareSys } fails { std.sys.IoError } {
     let maybe_data: Result<MidData, MidError> = try data(key)
     match maybe_data {
         .Ok(info) => {

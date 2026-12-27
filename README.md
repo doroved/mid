@@ -4,7 +4,7 @@ Creating a Machine ID hash — rewritten in [Blood](https://github.com/anomalyco
 
 This branch contains a pure Blood port of the [`mid`](https://github.com/doroved/mid) crate (`v5.2.0`):
 - **Zero external dependencies** (uses only Blood's standard library: `std.crypto.hmac_sha256`, `std.enc`, `std.json`, `std.sys`).
-- **Zero FFI / zero `unsafe`**.
+- **1-to-1 platform parity** with Rust `mid`: direct Win32 `GetSystemFirmwareTable('RSMB', ...)` SMBIOS reading on Windows (no PowerShell/WMI subprocesses), filesystem reads on Linux, and `system_profiler`/`sysctl` on macOS.
 - **Byte-for-byte identical** HMAC-SHA256 Machine ID hashes compared to the Rust implementation on `main`.
 
 > For the Rust crate (`crates.io/crates/mid`), see the [`main`](https://github.com/doroved/mid/tree/main) branch.
@@ -13,7 +13,7 @@ This branch contains a pure Blood port of the [`mid`](https://github.com/doroved
 
 - [x] macOS (`system_profiler`, `sysctl`, `whoami`, `defaults` + `AdditionalData`)
 - [x] Linux (`/etc/machine-id`, `/var/lib/dbus/machine-id`, `/sys/class/dmi/id/product_uuid`)
-- [x] Windows (SMBIOS/WMI hardware identifiers + pure-Blood binary SMBIOS table parser for Types 1, 2, and 4)
+- [x] Windows (direct Win32 `GetSystemFirmwareTable('RSMB', 0, ...)` + pure-Blood SMBIOS parser for Types 1, 2, and 4 — zero shell processes spawned)
 - [ ] iOS (available in the Rust `main` branch)
 
 ## Quick Start
@@ -41,7 +41,7 @@ blood build --release --opt z --lto full mid.main -o mid
 ```blood
 namespace app
 
-pub fn example() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { mid.MidError, std.sys.IoError } {
+pub fn example() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, mid.WinFirmwareSys } fails { mid.MidError, std.sys.IoError } {
     // Get HMAC-SHA256 hex hash
     let hash = mid.get("mySecretKey")?
 

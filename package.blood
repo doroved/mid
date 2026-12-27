@@ -2,4 +2,7 @@ Package {
     name: "mid"
     version: "5.2.0"
     entry: "mid.main"
+    ffi: Ffi {
+        symbols: ["GetSystemFirmwareTable"]
+    }
 }

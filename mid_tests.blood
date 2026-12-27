@@ -1,7 +1,7 @@
 namespace mid
 
 test "empty key returns EmptyMidKey" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, WinFirmwareSys } {
         let r1: Result<str, MidError> = try get("")
         assert r1 is .Err(.EmptyMidKey)
 
@@ -141,10 +141,21 @@ test "windows parse_smbios_table extracts uuid bios baseboard processor" {
 
     let parsed = try parse_smbios_table(raw)
     assert parsed is .Ok("00112233-4455-6677-8899-aabbccddeeff|bios-sn-1|mb-sn-2|bfebfbff000a0652")
+
+    // Also verify RawSMBIOSData wrapper with 8-byte Win32 header
+    let wrapped = std.bytes.Bytes.new()
+    wrapped.push_byte(0u8) // Used20CallingMethod
+    wrapped.push_byte(3u8) // SMBIOSMajorVersion
+    wrapped.push_byte(4u8) // SMBIOSMinorVersion
+    wrapped.push_byte(0u8) // DmiRevision
+    wrapped.push_u32_le(raw.len().to_u32())
+    wrapped.push_bytes(raw)
+    let parsed_wrapped = try parse_raw_smbios_data(wrapped)
+    assert parsed_wrapped is .Ok("00112233-4455-6677-8899-aabbccddeeff|bios-sn-1|mb-sn-2|bfebfbff000a0652")
 }
 
 test "mid operations live on host" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, WinFirmwareSys } {
         let hash = try get("mykey")
         let .Ok(h) = hash else { assert false; return }
         assert h.len() == 64

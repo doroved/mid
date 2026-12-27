@@ -1,7 +1,7 @@
 namespace mid
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, WinFirmwareSys } {
         let args = std.os.args()
         let key = "mykey"
         let json_mode = false
