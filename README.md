@@ -21,7 +21,7 @@ This branch contains a pure Blood port of the [`mid`](https://github.com/doroved
 Add `mid` to your Blood project directly from GitHub:
 
 ```bash
-blood pkg add github:doroved/mid --branch blood --allow-ffi --caps Fs,Process
+blood pkg add https://github.com/doroved/mid.git --branch blood --allow-ffi --caps Fs,Process,Stdio
 ```
 
 This adds the dependency to your `package.blood` (your project does **not** need its own `ffi:` block):
@@ -30,7 +30,7 @@ This adds the dependency to your `package.blood` (your project does **not** need
 Dep {
     name: "mid"
     source: .Git { url: "https://github.com/doroved/mid.git", branch: "blood" }
-    caps: [.Fs, .Process]
+    caps: [.Fs, .Process, .Stdio]
     allow_ffi: true
 }
 ```
