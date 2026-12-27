@@ -1,0 +1,73 @@
+namespace mid
+
+/// Structured Machine ID result containing the secret key, raw OS metrics, and HMAC-SHA256 hex hash.
+@derive(std.Eq, std.Show, std.Json)
+pub struct MidData {
+    pub key: str
+    pub result: Vec<str>
+    pub hash: str
+}
+
+/// Computes the lowercase hex HMAC-SHA256 hash of `raw_mid` with `key`.
+pub fn hash_mid(raw_mid: str, key: str) -> str fails { MidError } {
+    if key.is_empty() {
+        fail .EmptyMidKey
+    }
+    if raw_mid.is_empty() {
+        fail .ResultMidError
+    }
+    let key_bytes = std.bytes.of_str(key)
+    let data_bytes = std.bytes.of_str(raw_mid)
+    let mac = std.crypto.hmac_sha256(key_bytes, data_bytes)
+    std.enc.hex_32(mac)
+}
+
+priv fn get_platform_mid_result() -> str needs { std.sys.Fs, std.sys.Process } fails { MidError } {
+    match std.os.target() {
+        .MacOs => macos_get_mid_result()?,
+        .Linux => linux_get_mid_result()?,
+        .Windows => windows_get_mid_result()?,
+        .Wasm => fail .UnsupportedOs,
+    }
+}
+
+/// Gets unique platform metrics and returns the HMAC-SHA256 hex Machine ID hash.
+pub fn get(key: str) -> str needs { std.sys.Fs, std.sys.Process } fails { MidError } {
+    if key.is_empty() {
+        fail .EmptyMidKey
+    }
+    let raw = get_platform_mid_result()?
+    hash_mid(raw, key)?
+}
+
+/// Returns the Machine ID key, split OS metrics, and HMAC-SHA256 hex hash as `MidData`.
+pub fn data(key: str) -> MidData needs { std.sys.Fs, std.sys.Process } fails { MidError } {
+    if key.is_empty() {
+        fail .EmptyMidKey
+    }
+    let raw = get_platform_mid_result()?
+    let parts = raw.split("|")
+    let digest = hash_mid(raw, key)?
+    MidData {
+        key: key.clone(),
+        result: parts,
+        hash: digest,
+    }
+}
+
+/// Prints the Machine ID key, OS parameters, and hash to stdout (equivalent to `mid::print`).
+pub fn print_mid(key: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let maybe_data: Result<MidData, MidError> = try data(key)
+    match maybe_data {
+        .Ok(info) => {
+            std.sys.Stdio.write_out("MID.print[key]: ${info.key}\n")?
+            let joined = std.text.join(info.result, ", ")
+            std.sys.Stdio.write_out("MID.print[result]: [$joined]\n")?
+            std.sys.Stdio.write_out("MID.print[hash]: ${info.hash}\n")?
+        },
+        .Err(err) => {
+            let msg = format_error(err)
+            std.sys.Stdio.write_out("MID.print[error]: $msg\n")?
+        },
+    }
+}

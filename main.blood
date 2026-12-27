@@ -1,0 +1,91 @@
+namespace mid
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let key = "mykey"
+        let json_mode = false
+        let hash_only = false
+        let smbios_hex = ""
+        let expect_smbios = false
+
+        for arg in args {
+            if expect_smbios {
+                smbios_hex = arg.clone()
+                expect_smbios = false
+            } else if arg == "--json" {
+                json_mode = true
+            } else if arg == "--hash" {
+                hash_only = true
+            } else if arg == "--smbios-hex" {
+                expect_smbios = true
+            } else {
+                key = arg.clone()
+            }
+        }
+
+        if !smbios_hex.is_empty() {
+            let decoded: Result<Vec<u8>, std.Malformed> = try std.enc.hex_decode_vec(smbios_hex)
+            match decoded {
+                .Ok(raw) => {
+                    let parsed: Result<str, MidError> = try parse_smbios_table(raw)
+                    match parsed {
+                        .Ok(s) => {
+                            std.sys.Stdio.write_out("$s\n")?
+                            return 0u8
+                        },
+                        .Err(err) => {
+                            std.sys.Stdio.eprintln("SMBIOS error: ${format_error(err)}")
+                            return 1u8
+                        },
+                    }
+                },
+                .Err(_) => {
+                    std.sys.Stdio.eprintln("Invalid hex for --smbios-hex")
+                    return 1u8
+                },
+            }
+        }
+
+        if hash_only {
+            let maybe_hash: Result<str, MidError> = try get(key)
+            match maybe_hash {
+                .Ok(h) => {
+                    std.sys.Stdio.write_out("$h\n")?
+                    return 0u8
+                },
+                .Err(err) => {
+                    std.sys.Stdio.eprintln("MID error: ${format_error(err)}")
+                    return 1u8
+                },
+            }
+        }
+
+        if json_mode {
+            let maybe_data: Result<MidData, MidError> = try data(key)
+            match maybe_data {
+                .Ok(info) => {
+                    let encoded = std.json.encode(info)
+                    std.sys.Stdio.write_out("$encoded\n")?
+                    return 0u8
+                },
+                .Err(err) => {
+                    std.sys.Stdio.eprintln("MID error: ${format_error(err)}")
+                    return 1u8
+                },
+            }
+        }
+
+        print_mid(key)?
+
+        if std.os.target() is .MacOs {
+            let maybe_extra: Result<AdditionalData, MidError> = try additional_data()
+            if maybe_extra is .Ok(extra) {
+                let extra_json = std.json.encode(extra)
+                std.sys.Stdio.write_out("MID.additional_data: $extra_json\n")?
+            }
+        }
+
+        0u8
+    }
+}

@@ -1,0 +1,194 @@
+namespace mid
+
+/// Additional macOS device metadata not involved in generating the device hash.
+@derive(std.Eq, std.Show, std.Json)
+pub struct AdditionalData {
+    pub username: str
+    pub hostname: str
+    pub model_name: str
+    pub os_name: str
+    pub os_version: str
+    pub os_full: str
+    pub chip: str
+    pub chip_short: str
+    pub memsize: u8
+    pub cpu_core_count: u8
+    pub languages: Vec<str>
+}
+
+priv fn macos_get_mid_result() -> str needs { std.sys.Process } fails { MidError } {
+    let sp_args: Vec<str> = ["SPHardwareDataType", "SPSecureElementDataType"]
+    let output = run_shell_command("system_profiler", sp_args)?
+
+    let targets: Vec<str> = [
+        "model number",
+        "serial number",
+        "hardware uuid",
+        "seid",
+    ]
+
+    let combined = macos_process_output(output, targets)
+    if combined.is_empty() {
+        fail .ResultMidError
+    }
+    combined
+}
+
+/// Extracts matching `key: value` fields from `system_profiler` output in `targets` order.
+pub fn macos_process_output(output_str: str, targets: Vec<str>) -> str {
+    let output_lower = std.text.lower(output_str)
+    let lines = output_lower.lines()
+    let result: Vec<str> = []
+
+    for target in targets {
+        for line in lines {
+            if line.contains(target) {
+                if split_once(line, ":") is .Some((_, raw_val)) {
+                    if !raw_val.contains(":") {
+                        let val = raw_val.trim()
+                        if !val.is_empty() {
+                            result.push(val)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    std.text.join(result, "|")
+}
+
+/// Returns additional macOS device information.
+pub fn additional_data() -> AdditionalData needs { std.sys.Process } fails { MidError } {
+    let username = run_shell_command("whoami", [])?.trim()
+    let sysctl_args: Vec<str> = [
+        "-n",
+        "kern.hostname",
+        "kern.osproductversion",
+        "machdep.cpu.brand_string",
+        "hw.memsize",
+        "hw.ncpu",
+    ]
+    let sysctl_raw = run_shell_command("sysctl", sysctl_args)?.trim()
+    let sysctl_lines = sysctl_raw.lines()
+
+    if sysctl_lines.len() < 5 {
+        fail .ResultMidError
+    }
+
+    let hostname = sysctl_lines[0].clone()
+    let os_version = sysctl_lines[1].clone()
+    let chip = sysctl_lines[2].clone()
+    let memsize_bytes = try {
+        std.num.parse_u64(sysctl_lines[3])?
+    } catch {
+        std.Malformed { .. } => fail .ResultMidError,
+        std.Overflow => fail .ResultMidError,
+    }
+    let cpu_u64 = try {
+        std.num.parse_u64(sysctl_lines[4])?
+    } catch {
+        std.Malformed { .. } => fail .ResultMidError,
+        std.Overflow => fail .ResultMidError,
+    }
+    let cpu_core_count: u8 = if cpu_u64 > 255 { 255u8 } else { cpu_u64.to_u8() }
+
+    let model_name = macos_model_name()?
+    let os_name = os_name_from_version(os_version)
+    let os_full = "$os_name $os_version"
+    let chip_short = format_chip_name(chip)
+    let memsize = bytes_to_gigabytes(memsize_bytes)
+    let languages = macos_languages()?
+
+    AdditionalData {
+        username: username,
+        hostname: hostname,
+        model_name: model_name,
+        os_name: os_name,
+        os_version: os_version,
+        os_full: os_full,
+        chip: chip,
+        chip_short: chip_short,
+        memsize: memsize,
+        cpu_core_count: cpu_core_count,
+        languages: languages,
+    }
+}
+
+priv fn macos_model_name() -> str needs { std.sys.Process } fails { MidError } {
+    let args: Vec<str> = ["SPHardwareDataType"]
+    let output = run_shell_command("system_profiler", args)?
+    let lines = output.lines()
+    for line in lines {
+        if line.contains("Model Name") {
+            if split_once(line, ":") is .Some((_, raw_val)) {
+                let val = raw_val.trim()
+                if !val.is_empty() {
+                    return val
+                }
+            }
+        }
+    }
+    fail .ResultMidError
+}
+
+priv fn macos_languages() -> Vec<str> needs { std.sys.Process } fails { MidError } {
+    let args: Vec<str> = ["read", "-g", "AppleLanguages"]
+    let raw = run_shell_command("defaults", args)?
+    extract_languages(raw)
+}
+
+/// Maps a macOS version prefix (e.g. `"15.7"`, `"26.0"`) to its marketing name.
+pub fn os_name_from_version(version: str) -> str {
+    if version.is_empty() {
+        return "Unknown"
+    }
+    if version.starts_with("27.") { return "Golden Gate" }
+    if version.starts_with("26.") { return "Tahoe" }
+    if version.starts_with("15.") { return "Sequoia" }
+    if version.starts_with("14.") { return "Sonoma" }
+    if version.starts_with("13.") { return "Ventura" }
+    if version.starts_with("12.") { return "Monterey" }
+    if version.starts_with("11.") { return "Big Sur" }
+    if version.starts_with("10.15.") { return "Catalina" }
+    if version.starts_with("10.14.") { return "Mojave" }
+    if version.starts_with("10.13.") { return "High Sierra" }
+    if version.starts_with("10.12.") { return "Sierra" }
+    "Unknown"
+}
+
+/// Converts memory size in bytes to whole gigabytes, saturating at `255`.
+pub fn bytes_to_gigabytes(bytes: u64) -> u8 {
+    let gb = bytes / (1024 * 1024 * 1024)
+    if gb > 255 { 255u8 } else { gb.to_u8() }
+}
+
+/// Parses `defaults read -g AppleLanguages` output into a list of locale tags.
+pub fn extract_languages(input: str) -> Vec<str> {
+    let cleaned = input
+        .replace("(", "")
+        .replace(")", "")
+        .replace(" ", "")
+        .replace("\n", "")
+        .replace("\"", "")
+    let parts = cleaned.split(",")
+    let out: Vec<str> = []
+    for p in parts {
+        if !p.is_empty() {
+            out.push(p.clone())
+        }
+    }
+    out
+}
+
+/// Formats a `machdep.cpu.brand_string` value into a short chip label.
+pub fn format_chip_name(chip: str) -> str {
+    let chip_lower = std.text.lower(chip)
+    if chip_lower.contains("apple") {
+        return chip_lower.replace("apple", "").trim()
+    }
+    if chip_lower.contains("intel") {
+        return "Intel"
+    }
+    chip_lower
+}

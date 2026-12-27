@@ -1,0 +1,51 @@
+namespace mid
+
+priv fn linux_get_mid_result() -> str needs { std.sys.Fs } fails { MidError } {
+    let paths: Vec<str> = [
+        "/etc/machine-id",
+        "/var/lib/dbus/machine-id",
+        "/sys/class/dmi/id/product_uuid",
+    ]
+    let raw_contents: Vec<str> = []
+
+    for path in paths {
+        let maybe_text: Option<str> = try {
+            .Some(std.sys.Fs.read_text(path)?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+            std.Malformed { .. } => .None,
+        }
+        if maybe_text is .Some(content) {
+            raw_contents.push(content)
+        }
+    }
+
+    linux_process_sources(raw_contents)?
+}
+
+/// Normalizes, sorts, deduplicates, and joins Linux machine ID source contents.
+pub fn linux_process_sources(contents: Vec<str>) -> str fails { MidError } {
+    let result: Vec<str> = []
+    for content in contents {
+        let clean = std.text.lower(content.trim()).replace("-", "")
+        if !clean.is_empty() {
+            result.push(clean)
+        }
+    }
+
+    if result.is_empty() {
+        fail .ResultMidError
+    }
+
+    result.sort()
+
+    let deduped: Vec<str> = []
+    for item in result {
+        let n = deduped.len()
+        if n == 0 || deduped[n - 1] != item {
+            deduped.push(item.clone())
+        }
+    }
+
+    std.text.join(deduped, "|")
+}

@@ -1,0 +1,40 @@
+namespace mid
+
+/// Runs a subprocess and captures its stdout as UTF-8 text.
+priv fn run_shell_command(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { MidError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { kind, path } => fail .ExecuteProcessError { message: "${std.text.show(kind)}: $path" },
+        std.sys.Nonzero { output } => fail .ExecuteProcessError { message: "$program exited with status ${std.text.show(output.status)}" },
+    }
+    out.stdout
+}
+
+/// Splits `s` on the first occurrence of `sep`, returning `(before, after)`.
+priv fn split_once(s: str, sep: str) -> Option<(str, str)> {
+    let idx = try {
+        s.find(sep)?
+    } catch {
+        NotFound => return .None,
+    }
+    let left = s[0..idx].clone()
+    let right = s[idx + sep.len()..s.len()].clone()
+    .Some((left, right))
+}
+
+/// Trims leading and trailing `|` bytes from an ASCII/UTF-8 string.
+priv fn trim_pipes(s: str) -> str {
+    let n = s.len()
+    let start: u64 = 0
+    while start < n && s.byte(start) == 124u8 {
+        start += 1
+    }
+    let end: u64 = n
+    while end > start && s.byte(end - 1) == 124u8 {
+        end -= 1
+    }
+    s[start..end].clone()
+}

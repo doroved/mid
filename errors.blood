@@ -1,0 +1,20 @@
+namespace mid
+
+/// Errors returned while collecting or hashing the Machine ID.
+@derive(std.Eq, std.Show)
+pub enum MidError {
+    ExecuteProcessError { message: str },
+    ResultMidError,
+    EmptyMidKey,
+    UnsupportedOs,
+}
+
+/// Formats a `MidError` as a human-readable string matching the Rust `mid` crate.
+pub fn format_error(err: MidError) -> str {
+    match err {
+        .ExecuteProcessError { message } => "Failed to execute process: $message",
+        .ResultMidError => "Empty result machine ID",
+        .EmptyMidKey => "The key can't be empty",
+        .UnsupportedOs => "Unsupported target OS",
+    }
+}

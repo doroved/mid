@@ -9,6 +9,11 @@ ANDROID.md
 .DS_Store
 **/.DS_Store
 
+# Blood
+/mid
+.blood/
+*.dSYM/
+
 # Xcode
 build/
 *.pbxuser

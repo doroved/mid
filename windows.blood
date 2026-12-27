@@ -1,0 +1,151 @@
+namespace mid
+
+/// Collects Windows hardware identifiers matching the Rust `mid` crate:
+/// `uuid|bios_serial|baseboard_serial|processor_id` (trimmed of outer `|`, lowercased).
+priv fn windows_get_mid_result() -> str needs { std.sys.Process } fails { MidError } {
+    let ps_script = "(Get-CimInstance Win32_ComputerSystemProduct).UUID + '|' + (Get-CimInstance Win32_BIOS).SerialNumber + '|' + (Get-CimInstance Win32_BaseBoard).SerialNumber + '|' + (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty ProcessorId)"
+    let args: Vec<str> = ["-NoProfile", "-NonInteractive", "-Command", ps_script]
+    let raw = run_shell_command("powershell", args)?.trim()
+    let normalized = trim_pipes(std.text.lower(raw))
+    if normalized.is_empty() {
+        fail .ResultMidError
+    }
+    normalized
+}
+
+/// Reads a 1-based SMBIOS string from the unformatted string section starting at `str_off`.
+priv fn smbios_string(raw: [u8], str_off: u64, index: u8) -> Option<str> {
+    if index == 0u8 || str_off >= raw.len {
+        return .None
+    }
+    let cur_idx: u8 = 1u8
+    let pos: u64 = str_off
+    while pos < raw.len {
+        if raw[pos] == 0u8 {
+            return .None
+        }
+        let start = pos
+        while pos < raw.len && raw[pos] != 0u8 {
+            pos += 1
+        }
+        if cur_idx == index {
+            let slice_bytes = std.bytes.Bytes.with_capacity(pos - start)
+            for i in start..pos {
+                slice_bytes.push_byte(raw[i])
+            }
+            let decoded: Result<str, std.Malformed> = try slice_bytes.to_str()
+            return decoded.ok()
+        }
+        pos += 1
+        if cur_idx == 255u8 {
+            return .None
+        }
+        cur_idx += 1u8
+    }
+    .None
+}
+
+/// Formats a 16-byte SMBIOS 2.6+ UUID (mixed-endian: LE 4-2-2, BE 2-6) as lowercase hyphenated text.
+priv fn format_smbios_uuid(raw: [u8], off: u64) -> str {
+    if off + 16 > raw.len {
+        return ""
+    }
+    let all_zero = true
+    let all_ff = true
+    for i in 0..16 {
+        let b = raw[off + i]
+        if b != 0u8 { all_zero = false }
+        if b != 0xffu8 { all_ff = false }
+    }
+    if all_zero || all_ff {
+        return ""
+    }
+
+    let g1: [u8; 4] = [raw[off + 3], raw[off + 2], raw[off + 1], raw[off]]
+    let g2: [u8; 2] = [raw[off + 5], raw[off + 4]]
+    let g3: [u8; 2] = [raw[off + 7], raw[off + 6]]
+    let g4: [u8; 2] = [raw[off + 8], raw[off + 9]]
+    let g5: [u8; 6] = [raw[off + 10], raw[off + 11], raw[off + 12], raw[off + 13], raw[off + 14], raw[off + 15]]
+
+    let s1 = std.enc.hex_str(g1)
+    let s2 = std.enc.hex_str(g2)
+    let s3 = std.enc.hex_str(g3)
+    let s4 = std.enc.hex_str(g4)
+    let s5 = std.enc.hex_str(g5)
+    "$s1-$s2-$s3-$s4-$s5"
+}
+
+/// Formats an 8-byte SMBIOS Processor ID as a 16-char lowercase hex string (reversed, matching WMI).
+priv fn format_processor_id(raw: [u8], off: u64) -> str {
+    if off + 8 > raw.len {
+        return ""
+    }
+    let rev: [u8; 8] = [
+        raw[off + 7], raw[off + 6], raw[off + 5], raw[off + 4],
+        raw[off + 3], raw[off + 2], raw[off + 1], raw[off],
+    ]
+    std.enc.hex_str(rev)
+}
+
+/// Parses a raw SMBIOS table buffer (as returned by Win32 `GetSystemFirmwareTable('RSMB', ...)`)
+/// and extracts `uuid|bios_serial|baseboard_serial|processor_id`.
+pub fn parse_smbios_table(raw: [u8]) -> str fails { MidError } {
+    let uuid = ""
+    let bios_serial = ""
+    let baseboard_serial = ""
+    let processor_id = ""
+
+    let pos: u64 = 0
+    while pos + 4 <= raw.len {
+        let rec_type = raw[pos]
+        let rec_len = raw[pos + 1].to_u64()
+        if rec_len < 4 || pos + rec_len > raw.len {
+            break
+        }
+        let str_off = pos + rec_len
+
+        // Type 1: System Information (UUID at +8..+24, Serial Number string index at +7)
+        if rec_type == 1u8 {
+            if uuid.is_empty() && rec_len >= 24 {
+                uuid = format_smbios_uuid(raw, pos + 8)
+            }
+            if bios_serial.is_empty() && rec_len >= 8 {
+                bios_serial = smbios_string(raw, str_off, raw[pos + 7]) ?? ""
+            }
+        } else if rec_type == 2u8 {
+            // Type 2: Baseboard Information (Serial Number string index at +7)
+            if baseboard_serial.is_empty() && rec_len >= 8 {
+                baseboard_serial = smbios_string(raw, str_off, raw[pos + 7]) ?? ""
+            }
+        } else if rec_type == 4u8 {
+            // Type 4: Processor Information (Processor ID 8 bytes at +8..+16)
+            if processor_id.is_empty() && rec_len >= 16 {
+                processor_id = format_processor_id(raw, pos + 8)
+            }
+        } else if rec_type == 127u8 {
+            // End-of-Table
+            break
+        }
+
+        // Advance past the double-NUL terminated string section.
+        let next = str_off
+        while next + 1 < raw.len {
+            if raw[next] == 0u8 && raw[next + 1] == 0u8 {
+                next += 2
+                break
+            }
+            next += 1
+        }
+        if next <= pos {
+            break
+        }
+        pos = next
+    }
+
+    let combined = "$uuid|$bios_serial|$baseboard_serial|$processor_id"
+    let result = trim_pipes(std.text.lower(combined))
+    if result.is_empty() {
+        fail .ResultMidError
+    }
+    result
+}

@@ -1,0 +1,172 @@
+namespace mid
+
+test "empty key returns EmptyMidKey" {
+    provide { std.sys.Host } {
+        let r1: Result<str, MidError> = try get("")
+        assert r1 is .Err(.EmptyMidKey)
+
+        let r2: Result<MidData, MidError> = try data("")
+        assert r2 is .Err(.EmptyMidKey)
+    }
+}
+
+test "macos process_output matches rust mid" {
+    let sample = "Hardware:\n\n    Hardware Overview:\n\n      Model Name: MacBook Pro\n      Model Identifier: MacBookPro18,3\n      Model Number: MKGP3RU/A\n      Chip: Apple M1 Pro\n      Serial Number (system): C02ABC123DEF\n      Hardware UUID: 00000000-1111-2222-3333-444444444444\n      Provisioning UDID: 00006000-0012345678901234\n\nSecure Element:\n\n    Secure Element Info:\n\n      SEID: 04567890ABCDEF\n      Extra: foo:bar\n"
+    let targets: Vec<str> = ["model number", "serial number", "hardware uuid", "seid"]
+    assert macos_process_output(sample, targets) == "mkgp3ru/a|c02abc123def|00000000-1111-2222-3333-444444444444|04567890abcdef"
+}
+
+test "macos process_output ignores multiple colons and empty" {
+    let sample = "Model Number: a:b\nSerial Number:   \nHardware UUID: ABC-123\n"
+    let targets: Vec<str> = ["model number", "serial number", "hardware uuid"]
+    assert macos_process_output(sample, targets) == "abc-123"
+}
+
+test "macos extract_languages" {
+    let raw = "(\n    \"ru-RU\",\n    \"en-US\"\n)\n"
+    let langs = extract_languages(raw)
+    assert langs.len() == 2
+    assert langs[0] == "ru-RU"
+    assert langs[1] == "en-US"
+    assert extract_languages("").is_empty()
+}
+
+test "macos format_chip_name" {
+    assert format_chip_name("Apple M1 Pro") == "m1 pro"
+    assert format_chip_name("Intel(R) Core(TM) i9") == "Intel"
+    assert format_chip_name("Custom CPU") == "custom cpu"
+}
+
+test "macos os_name_from_version" {
+    assert os_name_from_version("27.3.1") == "Golden Gate"
+    assert os_name_from_version("26.0") == "Tahoe"
+    assert os_name_from_version("15.7") == "Sequoia"
+    assert os_name_from_version("") == "Unknown"
+    assert os_name_from_version("99.0") == "Unknown"
+}
+
+test "macos bytes_to_gigabytes" {
+    assert bytes_to_gigabytes(16 * 1024 * 1024 * 1024) == 16u8
+    assert bytes_to_gigabytes(512 * 1024 * 1024 * 1024) == 255u8
+}
+
+test "linux process_sources deduplicates and sorts" {
+    let inputs: Vec<str> = [
+        "  BBBB-1111\n",
+        "aaaa-2222\n",
+        "bbbb1111",
+        "   ",
+    ]
+    let out = try linux_process_sources(inputs)
+    assert out is .Ok("aaaa2222|bbbb1111")
+}
+
+test "windows parse_smbios_table extracts uuid bios baseboard processor" {
+    let raw = std.bytes.Bytes.new()
+
+    // Type 1 (System Information), len = 27
+    raw.push_byte(1u8)
+    raw.push_byte(27u8)
+    raw.push_byte(1u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8) // +4 manufacturer
+    raw.push_byte(0u8) // +5 product
+    raw.push_byte(0u8) // +6 version
+    raw.push_byte(1u8) // +7 serial number -> string #1
+    // +8..+24: UUID bytes (00112233-4455-6677-8899-aabbccddeeff in SMBIOS mixed-endian)
+    raw.push_byte(0x33u8)
+    raw.push_byte(0x22u8)
+    raw.push_byte(0x11u8)
+    raw.push_byte(0x00u8)
+    raw.push_byte(0x55u8)
+    raw.push_byte(0x44u8)
+    raw.push_byte(0x77u8)
+    raw.push_byte(0x66u8)
+    raw.push_byte(0x88u8)
+    raw.push_byte(0x99u8)
+    raw.push_byte(0xaau8)
+    raw.push_byte(0xbbu8)
+    raw.push_byte(0xccu8)
+    raw.push_byte(0xddu8)
+    raw.push_byte(0xeeu8)
+    raw.push_byte(0xffu8)
+    raw.push_byte(0u8) // +24 wake-up
+    raw.push_byte(0u8) // +25 sku
+    raw.push_byte(0u8) // +26 family
+    raw.push_str("BIOS-SN-1")
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+
+    // Type 2 (Baseboard Information), len = 8
+    raw.push_byte(2u8)
+    raw.push_byte(8u8)
+    raw.push_byte(2u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(1u8) // +7 serial -> string #1
+    raw.push_str("MB-SN-2")
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+
+    // Type 4 (Processor Information), len = 16
+    raw.push_byte(4u8)
+    raw.push_byte(16u8)
+    raw.push_byte(3u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    // +8..+16: Processor ID (8 bytes LE -> reversed hex: bfebfbff000a0652)
+    raw.push_byte(0x52u8)
+    raw.push_byte(0x06u8)
+    raw.push_byte(0x0au8)
+    raw.push_byte(0x00u8)
+    raw.push_byte(0xffu8)
+    raw.push_byte(0xfbu8)
+    raw.push_byte(0xebu8)
+    raw.push_byte(0xbfu8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+
+    // Type 127 (End of Table)
+    raw.push_byte(127u8)
+    raw.push_byte(4u8)
+    raw.push_byte(4u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+    raw.push_byte(0u8)
+
+    let parsed = try parse_smbios_table(raw)
+    assert parsed is .Ok("00112233-4455-6677-8899-aabbccddeeff|bios-sn-1|mb-sn-2|bfebfbff000a0652")
+}
+
+test "mid operations live on host" {
+    provide { std.sys.Host } {
+        let hash = try get("mykey")
+        let .Ok(h) = hash else { assert false; return }
+        assert h.len() == 64
+        assert std.enc.is_lower_hex(h)
+
+        let d = try data("mykey")
+        let .Ok(mid_data) = d else { assert false; return }
+        assert mid_data.key == "mykey"
+        assert mid_data.hash == h
+        assert !mid_data.result.is_empty()
+
+        let other = try get("otherkey")
+        let .Ok(h2) = other else { assert false; return }
+        assert h != h2
+
+        if std.os.target() is .MacOs {
+            let extra_res = try additional_data()
+            let .Ok(extra) = extra_res else { assert false; return }
+            assert !extra.username.is_empty()
+            assert !extra.hostname.is_empty()
+            assert !extra.os_version.is_empty()
+            assert extra.cpu_core_count > 0u8
+        }
+    }
+}
