@@ -76,6 +76,16 @@ Measured on **macOS arm64 (Apple M1 Pro)** comparing `mid` v5.2.0 in **Blood `v0
 | **Blood** (`blood build`, default release) | **541 KB** | `553,856` | +64.0% (+216 KB) |
 | **Rust** (`cargo build --release`, default) | **549 KB** | `561,920` | +66.4% (+224 KB) |
 
+### Cross-Platform Parity & Binary Size (GitHub Actions CI)
+
+Verified on real `macos-latest`, `ubuntu-latest`, and `windows-latest` runners:
+
+| Platform | Hash Parity | Rust (`--release`) | Blood (`--opt z --lto full`) |
+|---|---|---:|---:|
+| **macOS** (`macos-latest`, arm64) | **IDENTICAL** | `563,056` B (550 KB) | **`337,750` B (330 KB)** |
+| **Linux** (`ubuntu-latest`, x86_64) | **IDENTICAL** | `524,648` B (512 KB) | **`174,016` B (170 KB)** |
+| **Windows** (`windows-latest`, x86_64) | **IDENTICAL** | `185,856` B (182 KB) | **`169,472` B (165 KB)** |
+
 ### Key Takeaways
 
 - **Out of the box** (default release flags), Blood (**541 KB**) and Rust (**549 KB**) produce nearly identical binary sizes, with Blood already stripped by default.

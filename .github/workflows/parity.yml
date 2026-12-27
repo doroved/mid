@@ -16,12 +16,12 @@ jobs:
 
     steps:
       - name: Checkout Blood branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: blood-mid
 
       - name: Checkout Rust main branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: main
           path: rust-mid
