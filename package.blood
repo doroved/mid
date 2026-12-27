@@ -1,7 +1,7 @@
 Package {
     name: "mid"
     version: "5.2.0"
-    entry: "mid.main"
+    caps: [.Fs, .Process]
     ffi: Ffi {
         symbols: ["GetSystemFirmwareTable"]
     }

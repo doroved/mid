@@ -16,7 +16,26 @@ This branch contains a pure Blood port of the [`mid`](https://github.com/doroved
 - [x] Windows (direct Win32 `GetSystemFirmwareTable('RSMB', 0, ...)` + pure-Blood SMBIOS parser for Types 1, 2, and 4 — zero shell processes spawned)
 - [ ] iOS (available in the Rust `main` branch)
 
-## Quick Start
+## Installation
+
+Add `mid` to your Blood project directly from GitHub:
+
+```bash
+blood pkg add github:doroved/mid --branch blood --allow-ffi --caps Fs,Process
+```
+
+This adds the dependency to your `package.blood` (your project does **not** need its own `ffi:` block):
+
+```blood
+Dep {
+    name: "mid"
+    source: .Git { url: "https://github.com/doroved/mid.git", branch: "blood" }
+    caps: [.Fs, .Process]
+    allow_ffi: true
+}
+```
+
+## Quick Start (Development & Example CLI)
 
 Requires [Blood](https://github.com/anomalyco/blood) (`v0.0.25+`).
 
@@ -27,13 +46,13 @@ blood test
 # Type-check and lint
 blood check && blood lint
 
-# Run CLI
-blood run -- mySecretKey
-blood run -- --hash mySecretKey
-blood run -- --json mySecretKey
+# Run example CLI
+blood run mid_example.main -- mySecretKey
+blood run mid_example.main -- --hash mySecretKey
+blood run mid_example.main -- --json mySecretKey
 
 # Build release binary (smallest size)
-blood build --release --opt z --lto full mid.main -o mid
+blood build --release --opt z --lto full mid_example.main -o mid
 ```
 
 ## Library API

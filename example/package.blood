@@ -1,0 +1,14 @@
+Package {
+    name: "mid_example"
+    version: "5.2.0"
+    entry: "mid_example.main"
+    caps: [.Fs, .Process, .Env, .Stdio]
+    deps: [
+        Dep {
+            name: "mid"
+            source: .Path { path: ".." }
+            caps: [.Fs, .Process]
+            allow_ffi: true
+        }
+    ]
+}

@@ -83,7 +83,7 @@ jobs:
           RUST_BIN="rust-mid/target/release/examples/example"
 
           # Build Blood size-optimized release binary
-          (cd blood-mid && blood build --release --opt z --lto full mid.main -o mid-blood)
+          (cd blood-mid && blood build --release --opt z --lto full mid_example.main -o mid-blood)
           BLOOD_BIN="blood-mid/mid-blood"
 
           # Run both and extract hashes
@@ -131,7 +131,7 @@ jobs:
 
           # Build Blood size-optimized release binary
           Push-Location blood-mid
-          blood build --release --opt z --lto full mid.main -o mid-blood.exe
+          blood build --release --opt z --lto full mid_example.main -o mid-blood.exe
           if ($LASTEXITCODE -ne 0) { throw "blood build failed" }
           Pop-Location
           $bloodBin = "blood-mid\mid-blood.exe"
